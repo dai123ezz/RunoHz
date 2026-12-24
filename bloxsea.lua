@@ -1236,7 +1236,7 @@ then
 				local UiLibrary
 
 				local tbl17 = {
-					LibraryUrl = "https://raw.githubusercontent.com/dai123ezz/RunoHz/refs/heads/main/AetherUI%20(1).lua",
+					LibraryUrl = "https://raw.githubusercontent.com/dai123ezz/RunoHz/refs/heads/main/Nebushard_UI.lua",
 					LibraryFile = "AetherUI.lua",
 				}
 
@@ -47529,6 +47529,138 @@ then
 					return v20
 				end
 
+				-- ==== KILL AURA cho Prehistoric (theo cách đánh của Zen Hub) ====
+				-- Zen đánh bằng RegisterAttack + RegisterHit gửi thẳng lên máy chủ, không cần bay quanh từng
+				-- con quái. Ở đây: bay tới gần một lần, rồi đứng yên và đánh mọi quái trong tầm cùng lúc.
+				-- Đặt getgenv().PrehisKillAura = false nếu muốn quay lại cách đánh cũ.
+				Leviathan.AuraRange = 55
+
+				Leviathan.AuraRemotes = function()
+					if Leviathan.AuraNet ~= nil then
+						return Leviathan.AuraNet or nil
+					end
+
+					Leviathan.AuraNet = false
+
+					pcall(function()
+						local function need(module)
+							local ok, result = pcall(require, module)
+							if ok then
+								return result
+							end
+							if getthreadidentity and setthreadidentity then
+								local old = getthreadidentity()
+								setthreadidentity(2)
+								ok, result = pcall(require, module)
+								setthreadidentity(old)
+								if ok then
+									return result
+								end
+							end
+						end
+
+						local net = game:GetService("ReplicatedStorage").Modules.Net
+						local attack = net:FindFirstChild("RE/RegisterAttack")
+						local library = need(net)
+						local hit
+
+						if library then
+							local ok, result = pcall(function()
+								return library:RemoteEvent("RegisterHit", true)
+							end)
+							if ok then
+								hit = result
+							end
+						end
+
+						hit = hit or net:FindFirstChild("RE/RegisterHit")
+
+						if attack and hit then
+							Leviathan.AuraNet = { Attack = attack, Hit = hit }
+						end
+					end)
+
+					return Leviathan.AuraNet or nil
+				end
+
+				Leviathan.AuraTool = function(character)
+					local tool = character:FindFirstChildOfClass("Tool")
+					if tool then
+						return tool
+					end
+
+					local backpack = Players2.LocalPlayer:FindFirstChildOfClass("Backpack")
+					local humanoid = character:FindFirstChildOfClass("Humanoid")
+					if not backpack or not humanoid then
+						return nil
+					end
+
+					local pick
+					for _, item in backpack:GetChildren() do
+						if item:IsA("Tool") then
+							if item.ToolTip == "Melee" then
+								pick = item
+								break
+							end
+							pick = pick or item
+						end
+					end
+
+					if pick then
+						pcall(humanoid.EquipTool, humanoid, pick)
+					end
+					return pick
+				end
+
+				Leviathan.AuraTargets = function(root)
+					local list = {}
+					for _, mob in v4.Enemies:GetChildren() do
+						local alive, _, mobRoot = fn5(mob)
+						if alive and (mobRoot.Position - root.Position).Magnitude <= Leviathan.AuraRange then
+							table.insert(list, { mob, mobRoot })
+						end
+					end
+					return list
+				end
+
+				Leviathan.Fight = function(arg, target)
+					local remotes = getgenv().PrehisKillAura ~= false and Leviathan.AuraRemotes()
+					if not remotes then
+						return nebushardZHub.Attack(arg, target, Leviathan.Golems)
+					end
+
+					local started = os.clock()
+					while nebushardZHub.IsActive(arg) and os.clock() - started < 25 do
+						local character, humanoid, root = nebushardZHub.GetBody()
+						if not root or not humanoid or humanoid.Health <= 0 then
+							arg.Died = true
+							return
+						end
+
+						local targetRoot = target.Parent and target:FindFirstChild("HumanoidRootPart")
+						local targetHumanoid = target:FindFirstChildOfClass("Humanoid")
+						if not targetRoot or not targetHumanoid or targetHumanoid.Health <= 0 then
+							return
+						end
+
+						if (root.Position - targetRoot.Position).Magnitude > Leviathan.AuraRange - 15 then
+							arg.Log("Kill Aura, Go To Mob")
+							if not nebushardZHub.MoveTo(arg, targetRoot.Position + Vector3.new(0, 30, 0), "Prehistoric Mob", 12) then
+								return
+							end
+						else
+							arg.Log("Kill Aura " .. target.Name)
+							Leviathan.AuraTool(character)
+							local list = Leviathan.AuraTargets(root)
+							if #list > 0 then
+								pcall(remotes.Attack.FireServer, remotes.Attack, 0.3)
+								pcall(remotes.Hit.FireServer, remotes.Hit, list[1][2], list)
+							end
+							nebushardZHub.Wait(arg, 0.2)
+						end
+					end
+				end
+
 				Leviathan.ResetHome = function(arg)
 					local v16, v17 = nebushardZHub.GetBody()
 
@@ -47684,7 +47816,7 @@ then
 								end
 
 								if v17 then
-									return nebushardZHub.Attack(v16, v17, Leviathan.Golems)
+									return Leviathan.Fight(v16, v17)
 								end
 
 								if core then
@@ -47756,7 +47888,7 @@ then
 							state = 8
 						elseif state == 8 then
 							if v17 then
-								return nebushardZHub.Attack(v16, v17, Leviathan.Golems)
+								return Leviathan.Fight(v16, v17)
 							else
 								state = 9
 							end
