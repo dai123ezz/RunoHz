@@ -47392,105 +47392,6 @@ then
 					return children
 				end
 
-				Leviathan.ActiveRock = function(arg)
-					local v16, v17, v18 = Leviathan.Children(arg, "VolcanoRocks")
-
-					for _, v21 in v16, v17, v18 do
-						local v22 = hunt2.Path(v21, "VFXLayer", "At0", "Glow")
-
-						if v22 then
-							local v26 = v22
-
-							if v26.Enabled then
-								return v21
-							end
-						end
-					end
-				end
-
-				Leviathan.DragonEgg = function(arg)
-					local v16, v17, v18 = Leviathan.Children(arg, "SpawnedDragonEggs")
-
-					for _, v21 in v16, v17, v18 do
-						local molten = v21:FindFirstChild("Molten")
-
-						if molten then
-							local v25 = molten
-
-							if v25:FindFirstChildWhichIsA("ProximityPrompt") then
-								return v25
-							end
-						end
-					end
-				end
-
-				Leviathan.Prompt = function(arg, arg2, arg3)
-					if arg2 then
-						local proximityPrompt = arg2:FindFirstChildWhichIsA("ProximityPrompt", true)
-
-						if proximityPrompt then
-							if not proximityPrompt.Enabled then
-								return
-							end
-
-							local parent
-
-							if proximityPrompt.Parent:IsA("BasePart") then
-								parent = proximityPrompt.Parent
-
-								if not parent then
-									parent = arg2:FindFirstChildWhichIsA("BasePart", true)
-									if not parent then
-										return
-									end
-								end
-							else
-								parent = arg2:FindFirstChildWhichIsA("BasePart", true)
-								if not parent then
-									return
-								end
-							end
-
-							if not nebushardZHub.MoveTo(arg, parent.Position + Vector3.new(0, 3, 0), arg3, 6) then
-								return true
-							end
-
-							if not fireproximityprompt then
-								return
-							end
-
-							arg.Log("Use " .. arg3)
-							pcall(fireproximityprompt, proximityPrompt)
-							nebushardZHub.Wait(arg, 1)
-							return true
-						end
-					end
-				end
-
-				Leviathan.Unlava = function(arg)
-					local parent = arg.Parent
-
-					if parent then
-						if arg:IsA("TouchTransmitter") then
-							if parent.Name ~= "TrialTeleport" then
-								task.defer(pcall, arg.Destroy, arg)
-								return
-							end
-
-							local flag3 = parent.Name == "InteriorLava"
-
-							if flag3 then
-								task.defer(pcall, arg.Destroy, arg)
-							end
-						elseif parent.Name == "InteriorLava" then
-							task.defer(pcall, arg.Destroy, arg)
-							return
-						end
-
-						return
-					end
-				end
-
 				Leviathan.Golems = function()
 					local v16, v17, v18 = nebushardZHub.GetBody()
 					local tbl39 = {}
@@ -47623,44 +47524,6 @@ then
 					return list
 				end
 
-				Leviathan.Fight = function(arg, target)
-					local remotes = getgenv().PrehisKillAura ~= false and Leviathan.AuraRemotes()
-					if not remotes then
-						return nebushardZHub.Attack(arg, target, Leviathan.Golems)
-					end
-
-					local started = os.clock()
-					while nebushardZHub.IsActive(arg) and os.clock() - started < 25 do
-						local character, humanoid, root = nebushardZHub.GetBody()
-						if not root or not humanoid or humanoid.Health <= 0 then
-							arg.Died = true
-							return
-						end
-
-						local targetRoot = target.Parent and target:FindFirstChild("HumanoidRootPart")
-						local targetHumanoid = target:FindFirstChildOfClass("Humanoid")
-						if not targetRoot or not targetHumanoid or targetHumanoid.Health <= 0 then
-							return
-						end
-
-						if (root.Position - targetRoot.Position).Magnitude > Leviathan.AuraRange - 15 then
-							arg.Log("Kill Aura, Go To Mob")
-							if not nebushardZHub.MoveTo(arg, targetRoot.Position + Vector3.new(0, 30, 0), "Prehistoric Mob", 12) then
-								return
-							end
-						else
-							arg.Log("Kill Aura " .. target.Name)
-							Leviathan.AuraTool(character)
-							local list = Leviathan.AuraTargets(root)
-							if #list > 0 then
-								pcall(remotes.Attack.FireServer, remotes.Attack, 0.3)
-								pcall(remotes.Hit.FireServer, remotes.Hit, list[1][2], list)
-							end
-							nebushardZHub.Wait(arg, 0.2)
-						end
-					end
-				end
-
 				Leviathan.ResetHome = function(arg)
 					local v16, v17 = nebushardZHub.GetBody()
 
@@ -47696,320 +47559,731 @@ then
 					end
 				end
 
-				Leviathan.Prehistoric = function(arg)
-					local state = 1
-					local v16, prehistoricIsland, __fit132, __fis132, __fic132, core, position, v17, v18, v19, v20, prehistoricRelic, health, started, now, busyAt
+				-- ==================================================================================
+				-- MODULE PREHISTORIC (chuyển đổi từ Toshiro: FullyEventVolcano)
+				--  * Tìm đảo vẫn dùng hệ thống chung của Bloxsea (AutoReady.Search).
+				--  * Trên đảo: MỘT bộ di chuyển duy nhất (Mover) cho cả sự kiện. Bắn skill, Skull Guitar, kill aura
+				--    đều đứng yên, không có đường di chuyển thứ hai nào trong module này.
+				--  * Thứ tự mỗi bước: Fossil Expert (chưa ở đảo) > golem (khi sự kiện chạy) > trứng rồng > xương >
+				--    reset khi xong > kích hoạt đảo > sửa đá > relic > chờ. Golem xuất hiện giữa lúc sửa đá thì
+				--    chuyển sang chiến đấu, xong quay lại sửa đá nếu đá còn cháy. Trứng/xương được ưu tiên hơn đá.
+				--  * Cách diệt golem: "Click M1" (kill aura) hoặc "Instant Kill" (kiểu Toshiro). Sửa đá bằng skill
+				--    hoặc Skull Guitar. Chỉnh trong tab Events > Islands (Leviathan.VolcanoSettings).
+				--  * Không sửa AutoReady, MoveTo hay scheduler, nên Sea Event / Leviathan / Raid giữ nguyên.
+				-- ==================================================================================
+				-- ---- GHI LỖI RA FILE (Nebushard/Logs/Prehistoric_Error.txt) ----
+				-- Lỗi của module Prehistoric được ghi kèm traceback, thông tin người chơi/đảo và 25 dòng log gần nhất.
+				-- Gửi file này khi báo lỗi. Lỗi vẫn được ném lại như cũ nên scheduler hoạt động không đổi.
+				Leviathan.ErrLog = (function()
+					local Log = { Path = "Nebushard/Logs/Prehistoric_Error.txt", Trail = {}, Last = "", LastAt = 0, Count = 0 }
+					local maxSize = 200000
 
-					while true do
-						if state == 1 then
-							v16 = arg
-							prehistoricIsland = v4.Map:FindFirstChild("PrehistoricIsland")
-							if not prehistoricIsland then
-								return AutoReady.Search(v16, AutoReady.Present("PrehistoricIsland"))
+					local function hasFs()
+						return type(writefile) == "function" and type(appendfile) == "function" and type(isfile) == "function"
+					end
+
+					function Log.Note(text)
+						table.insert(Log.Trail, os.date("%H:%M:%S") .. "  " .. tostring(text))
+						if #Log.Trail > 25 then
+							table.remove(Log.Trail, 1)
+						end
+					end
+
+					function Log.Write(err, where)
+						Log.Count = Log.Count + 1
+						local message = tostring(err)
+						-- cùng một lỗi lặp lại liên tục thì chỉ ghi mỗi 10 giây
+						if message == Log.Last and os.clock() - Log.LastAt < 10 then
+							return
+						end
+						Log.Last, Log.LastAt = message, os.clock()
+
+						local lines = {
+							"==================== " .. os.date("%Y-%m-%d %H:%M:%S") .. " ====================",
+							"Vị trí: " .. tostring(where or "?") .. "   (lỗi thứ " .. Log.Count .. " trong phiên)",
+							"Lỗi: " .. message,
+						}
+						pcall(function()
+							local players = game:GetService("Players")
+							local me = players.LocalPlayer
+							local character = me and me.Character
+							local root = character and character:FindFirstChild("HumanoidRootPart")
+							table.insert(lines, "PlaceId: " .. tostring(game.PlaceId) .. "   JobId: " .. tostring(game.JobId))
+							table.insert(lines, "Location: " .. tostring(me and me:GetAttribute("CurrentLocation")))
+							table.insert(lines, "Vị trí nhân vật: " .. (root and tostring(root.Position) or "không có"))
+							table.insert(lines, "Island: " .. tostring(workspace:FindFirstChild("Map") and workspace.Map:FindFirstChild("PrehistoricIsland") ~= nil))
+							local settings = Leviathan.VolcanoSettings or {}
+							table.insert(lines, ("Cài đặt: Kill=%s Guitar=%s Safe=%s IgnoreBone=%s"):format(
+								tostring(settings.Kill), tostring(settings.Guitar), tostring(settings.Safe), tostring(settings.IgnoreBone)))
+						end)
+						table.insert(lines, "Traceback:")
+						table.insert(lines, debug.traceback("", 2))
+						table.insert(lines, "Log gần nhất:")
+						for _, line in ipairs(Log.Trail) do
+							table.insert(lines, "  " .. line)
+						end
+						table.insert(lines, "")
+						local body = table.concat(lines, "\n") .. "\n"
+
+						warn("[Nebushard] Lỗi Prehistoric: " .. message .. "  (chi tiết: " .. Log.Path .. ")")
+						if not hasFs() then
+							return
+						end
+						pcall(function()
+							if type(makefolder) == "function" then
+								if not (isfolder and isfolder("Nebushard")) then pcall(makefolder, "Nebushard") end
+								if not (isfolder and isfolder("Nebushard/Logs")) then pcall(makefolder, "Nebushard/Logs") end
 							end
-							v16.Seen = true
-							if prehistoricIsland == Leviathan.DoneIsland then
-								return "Prehistoric done, wait next island"
+							-- file quá lớn thì làm mới, tránh phình mãi
+							if isfile(Log.Path) and type(readfile) == "function" and #readfile(Log.Path) > maxSize then
+								writefile(Log.Path, "")
 							end
-							hunt2.Leave()
-							if Leviathan.LavaIsland == prehistoricIsland then
-								state = 3
-								continue
+							if not isfile(Log.Path) then
+								writefile(Log.Path, "Nebushard - nhật ký lỗi Prehistoric\n\n")
 							end
-							Leviathan.LavaIsland = prehistoricIsland
-							Leviathan.BusyAt = os.clock()
-							Leviathan.Started = false
-							__fit132, __fis132, __fic132 = prehistoricIsland:GetDescendants()
-							if type(__fit132) ~= "table" then
-								state = 2
-								continue
+							appendfile(Log.Path, body)
+						end)
+					end
+
+					-- chạy f, nếu lỗi thì ghi file rồi ném lại nguyên lỗi
+					function Log.Guard(where, f, ...)
+						local results = table.pack(xpcall(f, function(err)
+							Log.Write(err, where)
+							return err
+						end, ...))
+						if not results[1] then
+							error(results[2], 0)
+						end
+						return table.unpack(results, 2, results.n)
+					end
+
+					return Log
+				end)()
+
+				Leviathan.VolcanoSettings = { Kill = "Click M1", Guitar = false, Safe = false, IgnoreBone = false }
+
+				Leviathan.Volcano = (function()
+					local player = game:GetService("Players").LocalPlayer
+					local current
+					local settings = Leviathan.VolcanoSettings
+					local state = {
+						Mode = nil, CanReset = false, GoRelic = false, RockIndex = 1,
+						LavaAt = 0, LastClick = 0, GuitarLoad = 0, GuitarTry = nil, GuitarFailAt = -100,
+					}
+
+					-- vị trí đứng khi sửa từng viên đá (khóa theo độ cao Y của đá)
+					local ROCK_OFFSET = {
+						[273] = CFrame.new(40, 0, 0), [286] = CFrame.new(40, 0, 0), [246] = CFrame.new(0, -40, 0),
+						[486] = CFrame.new(40, 0, 0), [364] = CFrame.new(40, 0, 0), [682] = CFrame.new(0, 0, -40),
+						[490] = CFrame.new(0, 40, 0), [691] = CFrame.new(40, 0, 0), [502] = CFrame.new(-40, 0, 0),
+						[256] = CFrame.new(-40, 0, 0), [290] = CFrame.new(0, 40, 0), [427] = CFrame.new(0, 40, 0),
+						[692] = CFrame.new(0, 0, 40), [316] = CFrame.new(0, 40, 0), [481] = CFrame.new(0, 40, 0),
+						[594] = CFrame.new(0, 40, 0), [649] = CFrame.new(40, 0, 0), [285] = CFrame.new(0, -40, 0),
+						[250] = CFrame.new(0, 40, 0), [454] = CFrame.new(-40, 0, 0),
+					}
+
+					-- ---- tiện ích ----
+					local function active()
+						return nebushardZHub.IsActive(current)
+					end
+
+					local function pause(seconds)
+						return nebushardZHub.Wait(current, seconds)
+					end
+
+					local function say(text)
+						Leviathan.ErrLog.Note(text)
+						if current and current.Log then
+							current.Log(text)
+						end
+					end
+
+					local function dist(position)
+						return player:DistanceFromCharacter(position)
+					end
+
+					local function alive(model)
+						if not (model and model.Parent) then
+							return false
+						end
+						local humanoid = model:FindFirstChildWhichIsA("Humanoid")
+						return model:FindFirstChild("HumanoidRootPart") ~= nil and humanoid ~= nil and humanoid.Health > 0
+					end
+
+					local function option(name)
+						if name == "IgnoreBone" then
+							return settings.IgnoreBone == true or getgenv().PrehisIgnoreBone == true
+						elseif name == "Safe" then
+							return settings.Safe == true or getgenv().PrehisFixSafe == true
+						end
+						return settings[name]
+					end
+
+					local function setMode(mode)
+						if state.Mode ~= mode then
+							state.Mode = mode
+							say("Prehistoric: " .. mode)
+						end
+					end
+
+					-- ---- BỘ DI CHUYỂN DUY NHẤT ----
+					-- Mọi lệnh đi đều qua Mover.Go (nebushardZHub.MoveTo, có kiểm tra token của scheduler).
+					-- Busy chặn việc hai nơi cùng điều khiển nhân vật một lúc.
+					local Mover = { Busy = false }
+
+					function Mover.Go(position, stopDistance, label)
+						if Mover.Busy then
+							return false
+						end
+						Mover.Busy = true
+						local ok, result = pcall(nebushardZHub.MoveTo, current, position, label or "Prehistoric", stopDistance or 6)
+						Mover.Busy = false
+						return ok and result == true
+					end
+
+					local function toTarget(cframe)
+						if typeof(cframe) ~= "CFrame" then
+							return false
+						end
+						return Mover.Go(cframe.Position, 6)
+					end
+
+					-- ---- chiến đấu (không di chuyển) ----
+					-- Click M1: kill aura = RegisterAttack + RegisterHit đánh mọi quái trong tầm
+					local function strike()
+						local remotes = getgenv().PrehisKillAura ~= false and Leviathan.AuraRemotes()
+						local character, _, root = nebushardZHub.GetBody()
+						if not (character and root) then
+							return
+						end
+						local tool = Leviathan.AuraTool(character)
+						if remotes then
+							local list = Leviathan.AuraTargets(root)
+							if #list > 0 then
+								pcall(remotes.Attack.FireServer, remotes.Attack, 0.3)
+								pcall(remotes.Hit.FireServer, remotes.Hit, list[1][2], list)
 							end
-							__fit132, __fis132, __fic132 = pairs(__fit132)
-							state = 2
-						elseif state == 2 then
-							local v21, v22 = __fit132(__fis132, __fic132)
-							__fic132 = v21
+						elseif tool then
+							pcall(function()
+								tool:Activate()
+							end)
+						end
+						pause(0.2)
+					end
 
-							if v21 == nil then
-								table.insert(
-									Window.Connections,
-									prehistoricIsland.DescendantAdded:Connect(Leviathan.Unlava)
-								)
-								state = 3
-							else
-								Leviathan.Unlava(v22)
-								state = 2
+					-- Instant Kill (Toshiro KillRaidEnemy), chỉ Lava Golem trong 150 stud quanh người chơi
+					local function instantKill()
+						local _, _, root = nebushardZHub.GetBody()
+						if not root then
+							return
+						end
+						for _, mob in ipairs(v4.Enemies:GetChildren()) do
+							if
+								mob.Name == "Lava Golem"
+								and alive(mob)
+								and (mob.HumanoidRootPart.Position - root.Position).Magnitude <= 150
+							then
+								local humanoid = mob:FindFirstChildWhichIsA("Humanoid")
+								pcall(function()
+									humanoid:ChangeState(Enum.HumanoidStateType.Dead)
+								end)
 							end
-						elseif state == 3 then
-							core = prehistoricIsland:FindFirstChild("Core")
-							position = prehistoricIsland:GetPivot().Position
-							local dinoBone = v4:FindFirstChild("DinoBone")
-							local v21 = hunt2.NearestEnemy(position, 1200)
+						end
+						pause(0.1)
+					end
 
-							if v21 then
-								local v22 = dinoBone
-								v17 = v21
-								v18 = v22
-								state = 4
-							else
-								local v22 = dinoBone
-								v17 = v21
-								v18 = v22
-								if v18 then
-									state = 4
-									continue
-								end
+					-- bắn skill vào điểm aim, KHÔNG đi đâu (AutoReady.Cast gốc có đi, nên không dùng ở đây)
+					local function castInPlace(aim)
+						local character, humanoid, root = nebushardZHub.GetBody()
+						if not (character and humanoid and root) then
+							return
+						end
+						local tool, key, kind = fn19({ "Melee", "Sword", "Blox Fruit", "Gun" }, AutoReady.CastKeys())
+						if not tool then
+							pause(0.2)
+							return
+						end
+						if key and tool.Parent == character then
+							local hold = tbl12.skillHoldSeconds[kind .. " " .. key] or 0.1
+							fn20(tool, key, hold, aim, root)
+							return
+						end
+						humanoid:EquipTool(tool)
+						pause(0.15)
+					end
 
-								if not core then
-									state = 4
-									continue
-								end
+					-- Skull Guitar (Toshiro ClickModelFixLava + UseSkullGuitarFixLava)
+					local function clickRock(rock)
+						if os.clock() - state.LastClick < 0.6 then
+							return
+						end
+						state.LastClick = os.clock()
+						local camera = workspace.CurrentCamera
+						local position = rock:GetPivot().Position
+						local screen = camera:WorldToViewportPoint(position)
+						local size = camera.ViewportSize
+						local previous
+						if screen.Z <= 0 or screen.X < 0 or screen.Y < 0 or screen.X > size.X or screen.Y > size.Y then
+							previous = camera.CFrame
+							camera.CFrame = CFrame.lookAt(camera.CFrame.Position, position)
+							screen = camera:WorldToViewportPoint(position)
+						end
+						local x = math.clamp(screen.X, 1, size.X - 1)
+						local y = math.clamp(screen.Y, 1, size.Y - 1)
+						if getgenv().ClickUseInset then
+							y = y + game:GetService("GuiService"):GetGuiInset().Y
+						end
+						local input = game:GetService("VirtualInputManager")
+						input:SendMouseButtonEvent(x, y, 0, true, game, 1)
+						input:SendMouseButtonEvent(x, y, 0, false, game, 1)
+						if previous then
+							task.delay(0.25, function()
+								camera.CFrame = previous
+							end)
+						end
+					end
 
-								if Leviathan.ActiveRock(core) then
-									state = 4
-									continue
-								end
-
-								if Leviathan.DragonEgg(core) then
-									state = 4
-									continue
-								end
-
-								if core:FindFirstChild("ActivationPrompt") then
-									state = 4
-									continue
-								end
-
-								if core then
-									state = 5
-								else
-									state = 9
-								end
+					local function useGuitar(rock)
+						local character = player.Character
+						local humanoid = character and character:FindFirstChildOfClass("Humanoid")
+						if not humanoid then
+							return
+						end
+						if not character:FindFirstChild("Skull Guitar") then
+							state.GuitarTry = state.GuitarTry or os.clock()
+							if os.clock() - state.GuitarTry > 8 then
+								state.GuitarTry = nil
+								state.GuitarFailAt = os.clock()
+								say("Skull Guitar unavailable, use skills for 30s")
 							end
-						elseif state == 4 then
-							Leviathan.BusyAt = os.clock()
-
-							if v17 then
-								Leviathan.Started = true
-								if not core then
-									state = 7
-									continue
-								end
-								local v21 = v17
-								v19 = v18
-								v20 = v21
-								state = 6
-							elseif v18 then
-								Leviathan.Started = true
-								if not core then
-									state = 7
-									continue
-								end
-								local v21 = v17
-								v19 = v18
-								v20 = v21
-								state = 6
-							else
-								if core then
-									state = 5
-									continue
-								end
-
-								if v17 then
-									return Leviathan.Fight(v16, v17)
-								end
-
-								if core then
-									state = 10
-									continue
-								end
-								return nebushardZHub.MoveTo(
-									v16,
-									position + Vector3.new(0, 80, 0),
-									"Prehistoric Island",
-									100
-								)
+							local backpack = player:FindFirstChild("Backpack")
+							local tool = backpack and backpack:FindFirstChild("Skull Guitar")
+							if not tool and os.clock() - state.GuitarLoad > 3 then
+								state.GuitarLoad = os.clock()
+								task.spawn(pcall, function()
+									game:GetService("ReplicatedStorage").Remotes.CommF_:InvokeServer("LoadItem", "Skull Guitar")
+								end)
 							end
-						elseif state == 5 then
-							if Leviathan.ActiveRock(core) then
-								local v21 = v17
-								v19 = v18
-								v20 = v21
-								Leviathan.Started = true
-								if core then
-									state = 6
-									continue
-								end
-								v17 = v20
-								state = 8
-							else
-								local v21 = v17
-								v19 = v18
-								v20 = v21
+							if tool then
+								humanoid:EquipTool(tool)
+							end
+							return
+						end
+						state.GuitarTry = nil
+						if dist(rock.WorldPivot.Position) < 100 then
+							clickRock(rock)
+						end
+					end
 
-								if Leviathan.DragonEgg(core) then
-									Leviathan.Started = true
-									if core then
-										state = 6
-										continue
+					-- ---- tìm đối tượng trên đảo ----
+					local function findNpc(name)
+						local character = player.Character
+						local root = character and character:FindFirstChild("HumanoidRootPart")
+						if not root then
+							return nil
+						end
+						local best, bestDistance
+						local folders = {}
+						for _, parent in ipairs({ workspace, game:GetService("ReplicatedStorage") }) do
+							local folder = parent:FindFirstChild("NPCs")
+							if folder then
+								table.insert(folders, folder)
+							end
+						end
+						for _, folder in ipairs(folders) do
+							for _, npc in ipairs(folder:GetChildren()) do
+								local npcRoot = npc.Name == name and npc:FindFirstChild("HumanoidRootPart")
+								if npcRoot and npc:GetAttribute("NPCLoaded") and npc:GetAttribute("NPCReady") then
+									local d = (npcRoot.Position - root.Position).Magnitude
+									if not bestDistance or d < bestDistance then
+										best, bestDistance = npc, d
 									end
-									v17 = v20
-									state = 8
-								else
-									if core then
-										state = 6
-										continue
-									end
-									v17 = v20
-									state = 8
 								end
 							end
-						elseif state == 6 then
-							if Leviathan.Prompt(v16, Leviathan.DragonEgg(core), "Dragon Egg") then
-								return
-							end
-							local v21 = v19
-							v17 = v20
-							v18 = v21
-							state = 7
-						elseif state == 7 then
-							if not v18 then
-								state = 8
-								continue
-							end
-							local v21 = v17
-							local v22 = v18
-							local v23 = v21
-							if v22:IsA("BasePart") then
-								v16.Log("Pick Dino Bone")
-								return nebushardZHub.MoveTo(v16, v22.Position, "Dino Bone", 3)
-							end
-							v17 = v23
-							state = 8
-						elseif state == 8 then
-							if v17 then
-								return Leviathan.Fight(v16, v17)
-							else
-								state = 9
-							end
-						elseif state == 9 then
-							if core then
-								state = 10
-								continue
-							end
-							return nebushardZHub.MoveTo(v16, position + Vector3.new(0, 80, 0), "Prehistoric Island", 100)
-						elseif state == 10 then
-							local v21 = Leviathan.ActiveRock(core)
-							if v21 then
-								v16.Log("Cool Volcano Rock")
-								return AutoReady.Cast(
-									v21:GetPivot().Position + Vector3.new(0, 30, 0),
-									v21:GetPivot().Position
-								)
-							end
+						end
+						return best
+					end
 
-							if Leviathan.Prompt(v16, core:FindFirstChild("ActivationPrompt"), "Prehistoric Relic") then
-								return
+					local function raidTimerVisible()
+						local gui = player:FindFirstChild("PlayerGui")
+						local main = gui and gui:FindFirstChild("Main")
+						local list = main and main:FindFirstChild("TopHUDList")
+						if not list then
+							return false
+						end
+						-- thiếu timer nào thì bỏ qua timer đó, vẫn kiểm tra timer còn lại
+						for _, name in ipairs({ "PrehistoricRaidTimer", "RaidTimer" }) do
+							local timer = list:FindFirstChild(name)
+							if timer and timer.Visible == true then
+								return true
 							end
-							prehistoricRelic = core:FindFirstChild("PrehistoricRelic")
-							health = prehistoricRelic
-							if not health then
-								state = 11
-								continue
-							end
-							health = prehistoricRelic:FindFirstChild("Health")
-							state = 11
-						elseif state == 11 then
-							if prehistoricRelic then
-								local maxHealth = prehistoricRelic:FindFirstChild("MaxHealth")
-								if not health then
-									state = 12
-									continue
-								end
+						end
+						return false
+					end
 
-								if not maxHealth then
-									state = 12
-									continue
-								end
-
-								if not (health.Value < maxHealth.Value) then
-									state = 12
-									continue
-								end
-								Leviathan.BusyAt = os.clock()
-								Leviathan.Started = true
-								state = 12
-							else
-								if not Leviathan.Started then
-									state = 13
-									continue
-								end
-								started = Leviathan.Started
-								state = 15
-							end
-						elseif state == 12 then
-							if not Leviathan.Started then
-								state = 13
-								continue
-							end
-							state = 14
-						elseif state == 13 then
-							if os.clock() - (Leviathan.BusyAt or 0) > 45 then
-								Leviathan.DoneIsland = prehistoricIsland
-								return "Prehistoric already finished"
-							else
-								state = 14
-							end
-						elseif state == 14 then
-							started = Leviathan.Started
-							state = 15
-						elseif state == 15 then
-							if not started then
-								state = 17
-								continue
-							end
-							now = os.clock()
-							busyAt = Leviathan.BusyAt
-							if busyAt then
-								state = 16
-								continue
-							end
-							busyAt = 0
-							state = 16
-						elseif state == 16 then
-							if now - busyAt > 30 then
-								Leviathan.DoneIsland = prehistoricIsland
-								Leviathan.ResetHome(v16)
-								return "Prehistoric done, reset to Tiki"
-							else
-								state = 17
-							end
-						elseif state == 17 then
-							v16.Log("Guard Relic")
-							local moveTo = nebushardZHub.MoveTo
-							local position2
-
-							if prehistoricRelic then
-								position2 = prehistoricRelic:GetPivot().Position
-
-								if position2 then
-									moveTo(v16, position2 + Vector3.new(0, 25, 0), "Relic", 20)
-									nebushardZHub.Wait(v16, 1)
-									return
-								end
-
-								position2 = position
-								moveTo(v16, position2 + Vector3.new(0, 25, 0), "Relic", 20)
-								nebushardZHub.Wait(v16, 1)
-								return
-							else
-								position2 = position
-								moveTo(v16, position2 + Vector3.new(0, 25, 0), "Relic", 20)
-								nebushardZHub.Wait(v16, 1)
-								return
+					local function detectBone()
+						for _, child in ipairs(workspace:GetChildren()) do
+							if child.Name == "DinoBone" then
+								return child
 							end
 						end
 					end
+
+					local function detectEgg(core)
+						local folder = core:FindFirstChild("SpawnedDragonEggs")
+						if folder then
+							for _, egg in ipairs(folder:GetChildren()) do
+								local molten = egg.Name == "DragonEgg" and egg:FindFirstChild("Molten")
+								if molten and molten:FindFirstChild("ProximityPrompt") then
+									return egg
+								end
+							end
+						end
+					end
+
+					local function detectGolem()
+						for _, mob in ipairs(v4.Enemies:GetChildren()) do
+							if mob.Name == "Lava Golem" and alive(mob) and dist(mob.HumanoidRootPart.Position) <= 1500 then
+								return mob
+							end
+						end
+					end
+
+					local function rockOn(rock)
+						local ok, enabled = pcall(function()
+							return rock.VFXLayer.Specs.Enabled
+						end)
+						return ok and enabled == true
+					end
+
+					local function detectRock(core)
+						local folder = core:FindFirstChild("VolcanoRocks")
+						local best, bestDistance
+						if folder then
+							for _, rock in ipairs(folder:GetChildren()) do
+								if rock.Name == "Rock" and rockOn(rock) then
+									local d = dist(rock.WorldPivot.Position)
+									if not bestDistance or d < bestDistance then
+										best, bestDistance = rock, d
+									end
+								end
+							end
+						end
+						return best
+					end
+
+					-- bỏ vùng dung nham gây sát thương (làm tối đa 3 giây một lần)
+					local function cleanLava(island, core)
+						if os.clock() - state.LavaAt < 3 then
+							return
+						end
+						state.LavaAt = os.clock()
+						for _, descendant in ipairs(island:GetDescendants()) do
+							if descendant.Name == "TouchInterest" and descendant.Parent.Name ~= "TrialTeleport" then
+								descendant:Destroy()
+							end
+						end
+						local interior = core:FindFirstChild("InteriorLava")
+						if interior then
+							for _, part in ipairs(interior:GetChildren()) do
+								part:Destroy()
+							end
+						end
+					end
+
+					-- chế độ sửa đá an toàn: các điểm dừng quanh đảo
+					local function detectPoints(island, core)
+						local relic = core:FindFirstChild("PrehistoricRelic")
+						local skull = relic and relic:FindFirstChild("Skull")
+						if not skull then
+							return {}
+						end
+						local points = { skull.Position }
+						local marks = {
+							{ "rbxassetid://87519803677536", 293, 2 }, { "rbxassetid://9664674474", 234, 3 },
+							{ "rbxassetid://14130842310", 266, 4 }, { "rbxassetid://15672470777", 86, 5 },
+							{ "rbxassetid://5159878936", 261, 6 }, { "rbxassetid://138849514693209", 242, 7 },
+							{ "rbxassetid://87519803677536", 279, 8 },
+						}
+						for _, part in ipairs(island:GetDescendants()) do
+							if part:IsA("MeshPart") then
+								for _, mark in ipairs(marks) do
+									if part.MeshId == mark[1] and math.floor(part.Position.Y) == mark[2] then
+										points[mark[3]] = part.Position
+									end
+								end
+							end
+						end
+						return points
+					end
+
+					local function nearestPoint(points, position)
+						local bestDistance, best, bestIndex = math.huge, nil, 0
+						for index, point in pairs(points) do
+							local d = (Vector3.new(position.X, 0, position.Z) - Vector3.new(point.X, 0, point.Z)).Magnitude
+							if d < bestDistance then
+								bestDistance, best, bestIndex = d, point, index
+							end
+						end
+						return best, bestIndex
+					end
+
+					-- ---- trạng thái: chiến đấu ----
+					local function fight(golem)
+						setMode("fight")
+						local deadline = os.clock() + 45
+						local killStart
+						repeat
+							task.wait()
+							if not active() then
+								return
+							end
+							-- golem có thể bị server xóa giữa các vòng: lấy lại HumanoidRootPart mỗi lần
+							local golemRoot = golem.Parent and golem:FindFirstChild("HumanoidRootPart")
+							if not golemRoot then
+								break
+							end
+							toTarget(golemRoot.CFrame * CFrame.new(0, 20, 7))
+							if option("Kill") == "Instant Kill" then
+								if dist(golemRoot.Position) < 50 then
+									killStart = killStart or os.clock()
+									instantKill()
+									-- ChangeState chỉ chạy phía client: sau 3s golem chưa chết thì đánh thật bằng kill aura
+									if os.clock() - killStart > 3 then
+										strike()
+									end
+								end
+							else
+								strike()
+							end
+						until not alive(golem) or os.clock() > deadline
+					end
+
+					-- ---- trạng thái: sửa đá ----
+					local function fixRock(island, core, rock)
+						setMode("rock")
+						local pivot = rock.WorldPivot
+
+						if option("Safe") then
+							local points = detectPoints(island, core)
+							local root = player.Character and player.Character:FindFirstChild("HumanoidRootPart")
+							if root then
+								local _, index = nearestPoint(points, root.Position)
+								local rockPoint = nearestPoint(points, pivot.Position)
+								if rockPoint and dist(rockPoint) >= 400 then
+									-- điểm kế tiếp hợp lệ (bảng có thể thiếu điểm); không có thì sửa đá bình thường
+									local nextPoint
+									-- bảng có 8 điểm (Skull + 7 marker): duyệt theo chu kỳ 8
+									for step = 1, 7 do
+										local candidate = points[(index - 1 + step) % 8 + 1]
+										if candidate and candidate ~= points[index] then
+											nextPoint = candidate
+											break
+										end
+									end
+									if nextPoint then
+										toTarget(CFrame.new(nextPoint))
+										return
+									end
+									say("Safe Rock Fix: missing stop points, fix directly")
+								end
+							end
+						end
+
+						local offset = ROCK_OFFSET[math.floor(pivot.Position.Y)] or CFrame.new(0, 40, 0)
+						local deadline = os.clock() + 60
+						repeat
+							task.wait()
+							if not active() then
+								return
+							end
+							local stand = rock.WorldPivot * offset
+							if dist(stand.Position) > 8 then
+								toTarget(stand)
+							end
+							if option("Guitar") and os.clock() - state.GuitarFailAt > 30 then
+								useGuitar(rock)
+							elseif dist(rock.WorldPivot.Position) < 100 then
+								castInPlace(rock.WorldPivot.Position)
+							end
+						until not rock.Parent or not rockOn(rock) or detectGolem() or os.clock() > deadline
+
+						-- đá xong mà không có golem: ra gần relic chờ đợt golem kế tiếp
+						if not detectGolem() then
+							state.GoRelic = true
+						end
+						pause(1)
+					end
+
+					-- ---- FullyEventVolcano (nhánh đảo đã xuất hiện), mỗi lần gọi làm MỘT bước ----
+					return function(arg, island)
+						current = arg
+
+						if Leviathan.LavaIsland ~= island then
+							Leviathan.LavaIsland = island
+							Leviathan.BusyAt = os.clock()
+							Leviathan.Started = false
+							state.Mode, state.CanReset, state.GoRelic, state.LavaAt = nil, false, false, 0
+						end
+
+						local core = island:FindFirstChild("Core")
+						if not core then
+							return pause(1)
+						end
+
+						local ignoreBone = option("IgnoreBone")
+						local onIsland = player:GetAttribute("CurrentLocation") == "Prehistoric Island"
+						local timerOn = raidTimerVisible()
+
+						-- đã tới đảo: khóa quyền điều khiển của scheduler (PrehistoricLock) cho tới khi xong đảo
+						if onIsland or timerOn then
+							Leviathan.Started = true
+						end
+
+						-- 1) chưa ở trên đảo: tới Fossil Expert
+						if not onIsland then
+							local expert = findNpc("Fossil Expert")
+							if expert then
+								setMode("expert")
+								Leviathan.BusyAt = os.clock()
+								toTarget(expert.HumanoidRootPart.CFrame)
+								return
+							end
+						end
+
+						-- 2) có Lava Golem thì ưu tiên chiến đấu, không phụ thuộc GUI timer
+						-- (tên/vị trí GUI có thể đổi; Lava Golem chỉ tồn tại trong sự kiện này)
+						do
+							local golem = detectGolem()
+							if golem then
+								Leviathan.BusyAt = os.clock()
+								fight(golem)
+								return
+							end
+						end
+
+						-- 3) trứng rồng
+						local egg = detectEgg(core)
+						if egg then
+							setMode("egg")
+							Leviathan.Started = true
+							Leviathan.BusyAt = os.clock()
+							toTarget(egg.Molten.CFrame)
+							if dist(egg.Molten.Position) < 8 then
+								pcall(fireproximityprompt, egg.Molten.ProximityPrompt)
+								pause(1)
+							end
+							return
+						end
+
+						-- 4) xương khủng long
+						if not ignoreBone and not timerOn then
+							local bone = detectBone()
+							if bone then
+								setMode("bone")
+								Leviathan.Started = true
+								Leviathan.BusyAt = os.clock()
+								toTarget(bone:IsA("BasePart") and bone.CFrame or bone:GetPivot())
+								return
+							end
+						end
+
+						-- 5) xong sự kiện, hết trứng/xương: chờ tối đa 10s rồi reset về Tiki
+						if onIsland and not timerOn and state.CanReset then
+							setMode("finish")
+							local waited = os.clock()
+							repeat
+								pause(0.2)
+							until os.clock() - waited >= 10 or not active() or detectEgg(core)
+								or (not ignoreBone and detectBone())
+							if active() and not detectEgg(core) and (ignoreBone or not detectBone()) then
+								state.CanReset = false
+								Leviathan.DoneIsland = island
+								Leviathan.ResetHome(arg)
+								return "Prehistoric done, reset to Tiki"
+							end
+							return
+						end
+
+						cleanLava(island, core)
+
+						-- 6) đảo chưa kích hoạt: nhấn ActivationPrompt, hoặc gọi Fossil Expert
+						if not timerOn then
+							local prompt = core:FindFirstChild("ActivationPrompt")
+							if prompt and prompt:FindFirstChild("ProximityPrompt") then
+								setMode("activate")
+								Leviathan.BusyAt = os.clock()
+								toTarget(prompt.CFrame)
+								if dist(prompt.Position) < 8 then
+									pcall(fireproximityprompt, prompt.ProximityPrompt, 1)
+									Leviathan.Started = true
+									pause(3)
+								end
+								return
+							elseif not prompt and not core:FindFirstChild("FossilExpertSpawn") then
+								local expert = findNpc("Fossil Expert")
+								if expert then
+									setMode("expert")
+									Leviathan.BusyAt = os.clock()
+									toTarget(expert.HumanoidRootPart.CFrame)
+									return
+								end
+							end
+
+							-- không còn việc gì trên đảo
+							if os.clock() - (Leviathan.BusyAt or 0) > 45 then
+								Leviathan.DoneIsland = island
+								if Leviathan.Started then
+									Leviathan.ResetHome(arg)
+									return "Prehistoric done, reset to Tiki"
+								end
+								return "Prehistoric already finished"
+							end
+							setMode("wait")
+							return pause(0.5)
+						end
+
+						-- 7) sự kiện đang chạy: golem > đá > relic > chờ
+						state.CanReset = true
+						Leviathan.BusyAt = os.clock()
+
+						local rock = detectRock(core)
+						if rock then
+							fixRock(island, core, rock)
+							return
+						end
+
+						if state.GoRelic then
+							setMode("relic")
+							local skull = core:FindFirstChild("PrehistoricRelic")
+							skull = skull and skull:FindFirstChild("Skull")
+							if skull then
+								Mover.Go(skull.Position, 180, "Relic")
+							end
+							state.GoRelic = false
+							return
+						end
+
+						setMode("wait")
+						return pause(0.3)
+					end
+				end)()
+
+				Leviathan.Prehistoric = function(arg)
+					local island = v4.Map:FindFirstChild("PrehistoricIsland")
+					if not island then
+						return Leviathan.ErrLog.Guard("AutoReady.Search", function()
+							return AutoReady.Search(arg, AutoReady.Present("PrehistoricIsland"))
+						end)
+					end
+
+					arg.Seen = true
+					if island == Leviathan.DoneIsland then
+						return "Prehistoric done, wait next island"
+					end
+
+					hunt2.Leave()
+					return Leviathan.ErrLog.Guard("Leviathan.Volcano", Leviathan.Volcano, arg, island)
 				end
 
 				Leviathan.ReadQuest = function()
@@ -48773,6 +49047,44 @@ then
 					hunt2.Auto(AutoReady.Ui[v18.In], v18)
 				end
 			end
+
+			-- tùy chọn cho module Prehistoric (Toshiro): cách diệt golem, Skull Guitar, sửa đá an toàn, bỏ xương
+			nebushardZHub.Add(AutoReady.Ui.Islands, "Dropdown", {
+				Name = "Prehistoric Kill Golem",
+				Vietnamese = "Cách Diệt Golem Prehistoric",
+				Desc = "Click M1 = kill aura. Instant Kill = nhanh nhưng rủi ro, có thể còn quái không chết",
+				Flag = "ZPrehisKill",
+				Options = { "Click M1", "Instant Kill" },
+				Default = "Click M1",
+				Callback = nebushardZHub.Set(Leviathan.VolcanoSettings, "Kill"),
+			})
+
+			nebushardZHub.Add(AutoReady.Ui.Islands, "Toggle", {
+				Name = "Prehistoric Fix Rock With Skull Guitar",
+				Vietnamese = "Sửa Đá Núi Lửa Bằng Skull Guitar",
+				Desc = "Dùng Skull Guitar thay vì skill thường khi sửa đá",
+				Flag = "ZPrehisGuitar",
+				Default = false,
+				Callback = nebushardZHub.Set(Leviathan.VolcanoSettings, "Guitar"),
+			})
+
+			nebushardZHub.Add(AutoReady.Ui.Islands, "Toggle", {
+				Name = "Prehistoric Safe Rock Fix",
+				Vietnamese = "Sửa Đá Núi Lửa An Toàn",
+				Desc = "Đi qua các điểm dừng quanh đảo trước khi tới đá xa",
+				Flag = "ZPrehisSafe",
+				Default = false,
+				Callback = nebushardZHub.Set(Leviathan.VolcanoSettings, "Safe"),
+			})
+
+			nebushardZHub.Add(AutoReady.Ui.Islands, "Toggle", {
+				Name = "Prehistoric Ignore Bones",
+				Vietnamese = "Bỏ Qua Xương Khủng Long",
+				Desc = "Không nhặt Dino Bone khi chạy Auto Prehistoric",
+				Flag = "ZPrehisBone",
+				Default = false,
+				Callback = nebushardZHub.Set(Leviathan.VolcanoSettings, "IgnoreBone"),
+			})
 		end
 
 		local Players
