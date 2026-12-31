@@ -209,7 +209,7 @@ do
 end
 
 local tbl = {
-	["https://cdnrealkidhub.pages.dev/UINIU.LUA"] = function()
+	["https://raw.githubusercontent.com/dai123ezz/RunoHz/refs/heads/main/AetherUI.lua"] = function()
 		local Players = game:GetService("Players")
 		local TweenService = game:GetService("TweenService")
 		local UserInputService = game:GetService("UserInputService")
@@ -45215,7 +45215,7 @@ setreadonly(gg, true)
 					end
 				end
 
-				lua = fn("https://cdnrealkidhub.pages.dev/UINIU.LUA")
+				lua = fn("https://raw.githubusercontent.com/dai123ezz/RunoHz/refs/heads/main/AetherUI.lua")
 				t1113.v42 = getgenv()
 				local flags = getgenv().Flags
 
