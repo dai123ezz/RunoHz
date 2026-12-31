@@ -11,6 +11,200 @@ local function __geniter(f, s, var)
 	return c
 end
 
+-- ===== KASUMI LOG: ghi lỗi ra file, giới hạn 50MB =====
+-- File: kasumi_logs/kasumi_log.txt (trong workspace của executor)
+-- Gọi từ code khác: _G.KasumiLog("ERROR", "Tên-phần", "nội dung")  |  _G.KasumiPcall("Tên-phần", hàm, ...)
+-- Tự ghi: lỗi chưa bắt từ code executor (có traceback), lỗi in ra console, dòng console có chữ "Kasumi".
+-- Khi file vượt 50MB: giữ lại khoảng 12MB cuối, bỏ phần cũ. Dòng trùng liên tiếp chỉ ghi 1 lần kèm số lần lặp.
+do
+	if not _G.__KS_LogStarted then
+		_G.__KS_LogStarted = true
+		local canWrite = type(writefile) == "function" and type(readfile) == "function" and type(isfile) == "function"
+		if not canWrite then
+			_G.KasumiLog = function() end
+			_G.KasumiPcall = function(tag, fn, ...)
+				return pcall(fn, ...)
+			end
+		else
+			local MAX_BYTES = 50 * 1024 * 1024
+			local KEEP_BYTES = 12 * 1024 * 1024
+			local FOLDER = "kasumi_logs"
+			local PATH = FOLDER .. "/kasumi_log.txt"
+			local buffer, bufferBytes, fileBytes = {}, 0, 0
+			local lastKey, lastCount, lastAt = nil, 0, 0
+			local windowStart, windowCount, dropped = 0, 0, 0
+			local flushing = false
+
+			pcall(function()
+				if type(isfolder) == "function" and type(makefolder) == "function" and not isfolder(FOLDER) then
+					makefolder(FOLDER)
+				end
+			end)
+
+			local function stamp()
+				local ok, s = pcall(os.date, "%Y-%m-%d %H:%M:%S")
+				if ok then
+					return s
+				end
+				return tostring(os.time())
+			end
+
+			local function push(line)
+				buffer[#buffer + 1] = line
+				bufferBytes = bufferBytes + #line
+			end
+
+			-- file đầy: giữ lại phần cuối, cắt cho tròn dòng
+			local function trim()
+				local ok, data = pcall(readfile, PATH)
+				local newData = ""
+				if ok and type(data) == "string" then
+					local tail = data:sub(-KEEP_BYTES)
+					local nl = tail:find("\n", 1, true)
+					if nl then
+						tail = tail:sub(nl + 1)
+					end
+					newData = "[log đã đầy 50MB, đã bỏ phần cũ]\n" .. tail
+				end
+				pcall(writefile, PATH, newData)
+				fileBytes = #newData
+			end
+
+			local function append(text)
+				if type(appendfile) == "function" then
+					return pcall(appendfile, PATH, text)
+				end
+				local ok, old = pcall(readfile, PATH)
+				if not (ok and type(old) == "string") then
+					old = ""
+				end
+				return pcall(writefile, PATH, old .. text)
+			end
+
+			local function flush()
+				if flushing or #buffer == 0 then
+					return
+				end
+				flushing = true
+				local text = table.concat(buffer)
+				buffer, bufferBytes = {}, 0
+				if fileBytes + #text > MAX_BYTES then
+					trim()
+				end
+				if append(text) then
+					fileBytes = fileBytes + #text
+				end
+				flushing = false
+			end
+
+			local okExist, exists = pcall(isfile, PATH)
+			if okExist and exists then
+				local okRead, data = pcall(readfile, PATH)
+				if okRead and type(data) == "string" then
+					fileBytes = #data
+				end
+				if fileBytes > MAX_BYTES then
+					trim()
+				end
+			end
+
+			local function write(level, tag, msg)
+				msg = tostring(msg)
+				if #msg > 8000 then
+					msg = msg:sub(1, 8000) .. "...(đã cắt)"
+				end
+				local now = os.clock()
+				if now - windowStart >= 1 then
+					windowStart, windowCount = now, 0
+					if dropped > 0 then
+						push(string.format("[%s] [WARN] [log] bỏ %d dòng vì ghi quá nhanh\n", stamp(), dropped))
+						dropped = 0
+					end
+				end
+				windowCount = windowCount + 1
+				if windowCount > 40 then
+					dropped = dropped + 1
+					return
+				end
+				local key = level .. "|" .. tag .. "|" .. msg
+				if key == lastKey and now - lastAt < 2 then
+					lastCount = lastCount + 1
+					lastAt = now
+					return
+				end
+				if lastCount > 0 then
+					push(string.format("[%s] [INFO] [log] dòng trước lặp thêm %d lần\n", stamp(), lastCount))
+				end
+				lastKey, lastCount, lastAt = key, 0, now
+				push(string.format("[%s] [%s] [%s] %s\n", stamp(), level, tag, msg))
+				if level == "ERROR" or bufferBytes > 65536 then
+					flush()
+				end
+			end
+
+			_G.KasumiLog = function(level, tag, ...)
+				local parts = {}
+				for i = 1, select("#", ...) do
+					parts[i] = tostring((select(i, ...)))
+				end
+				write(string.upper(tostring(level or "INFO")), tostring(tag or "-"), table.concat(parts, " "))
+			end
+
+			-- chạy hàm, nếu lỗi thì ghi log kèm traceback rồi trả về như pcall
+			_G.KasumiPcall = function(tag, fn, ...)
+				local res = table.pack(xpcall(fn, function(e)
+					return tostring(e) .. "\n" .. debug.traceback()
+				end, ...))
+				if not res[1] then
+					write("ERROR", tostring(tag or "pcall"), res[2])
+				end
+				return table.unpack(res, 1, res.n)
+			end
+
+			_G.KasumiLogFlush = flush
+			_G.KasumiLogPath = PATH
+
+			pcall(function()
+				game:GetService("ScriptContext").Error:Connect(function(message, trace, src)
+					if src == nil then
+						write("ERROR", "script", tostring(message) .. "\n" .. tostring(trace))
+					end
+				end)
+			end)
+			pcall(function()
+				game:GetService("LogService").MessageOut:Connect(function(message, kind)
+					if kind == Enum.MessageType.MessageError then
+						write("ERROR", "console", message)
+					elseif message:find("Kasumi", 1, true) then
+						write("INFO", "console", message)
+					end
+				end)
+			end)
+			pcall(function()
+				local players = game:GetService("Players")
+				players.PlayerRemoving:Connect(function(p)
+					if p == players.LocalPlayer then
+						flush()
+					end
+				end)
+				players.LocalPlayer.OnTeleport:Connect(flush)
+			end)
+			task.spawn(function()
+				while true do
+					task.wait(2)
+					flush()
+				end
+			end)
+
+			local exec = "?"
+			pcall(function()
+				exec = tostring(identifyexecutor())
+			end)
+			write("INFO", "session", string.format("=== Bắt đầu phiên | executor=%s | PlaceId=%s | JobId=%s ===", exec, tostring(game.PlaceId), tostring(game.JobId)))
+		end
+	end
+end
+
 local tbl = {
 	["https://cdnrealkidhub.pages.dev/UINIU.LUA"] = function()
 		local Players = game:GetService("Players")
@@ -176046,6 +176240,9 @@ setreadonly(gg, true)
 
 				if not ok then
 					print("[FastAttack] runtime:", result)
+					if _G.KasumiLog then
+						_G.KasumiLog("ERROR", "FastAttack", result)
+					end
 				end
 
 				flag6 = false
