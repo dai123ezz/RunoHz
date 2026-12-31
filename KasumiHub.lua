@@ -151543,7 +151543,7 @@ setreadonly(gg, true)
 					task.spawn(function()
 						while index.Priority.Turn("Prehistoric", Sec) do
 							if _G.Prehis_Find then
-								pcall(function()
+								_G.KasumiPcall("PrehisFind", function()
 									if workspace._WorldOrigin.Locations:FindFirstChild("Prehistoric Island", true) then
 										local prehistoricIsland =
 											workspace._WorldOrigin.Locations:FindFirstChild("Prehistoric Island")
@@ -151728,10 +151728,33 @@ setreadonly(gg, true)
 												break
 											end
 
+											-- [chẩn đoán] ghi lại vì sao vòng lái thuyền dừng
+											pcall(function()
+												if _G.KasumiLog then
+													local driven = require(game:GetService("ReplicatedStorage").Controllers.BoatController).getDrivenBoat()
+													_G.KasumiLog(
+														"INFO",
+														"PrehisFind",
+														string.format(
+															"thoát vòng lái: Prehis_Find=%s | getDrivenBoat==thuyền=%s | driven=%s | thuyền=%s | Sit=%s | thấy đảo=%s",
+															tostring(_G.Prehis_Find),
+															tostring(driven == v59),
+															tostring(driven),
+															tostring(v59),
+															tostring(plr.Character.Humanoid.Sit),
+															tostring(workspace._WorldOrigin.Locations:FindFirstChild("Prehistoric Island") ~= nil)
+														)
+													)
+												end
+											end)
 											plr.Character.Humanoid.Sit = false
 											return
 										end
 
+										-- [chẩn đoán] đang không lái thuyền -> lên thuyền lại
+										if _G.KasumiLog then
+											_G.KasumiLog("INFO", "PrehisFind", "Driving=false, gọi Board(thuyền) để lên lại")
+										end
 										t1113.Board(v59)
 										return
 									end
