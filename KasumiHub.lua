@@ -174,7 +174,10 @@ do
 			pcall(function()
 				game:GetService("LogService").MessageOut:Connect(function(message, kind)
 					if kind == Enum.MessageType.MessageError then
-						write("ERROR", "console", message)
+						-- lỗi của script game (Players.../ReplicatedStorage...) bị bỏ qua; đặt _G.KasumiLogGameErrors = true để ghi cả chúng
+						if _G.KasumiLogGameErrors or message:find('[string "', 1, true) then
+							write("ERROR", "console", message)
+						end
 					elseif message:find("Kasumi", 1, true) then
 						write("INFO", "console", message)
 					end
@@ -24352,15 +24355,19 @@ local function fn3(arg)
 							local v36 = destroying
 							local connect = destroying.Connect
 
+							-- chốt giá trị của đúng con mob này (các biến humanoid/tbl5... bị dùng chung cho mọi mob trong vòng lặp)
+							local savedHumanoid, savedWalkSpeed, savedJumpPower = humanoid, walkSpeed, jumpPower
+							local savedAutoRotate, savedPlatformStand, savedParts = autoRotate, platformStand, tbl5
+							
 							local function fn15()
-								if humanoid.Parent and humanoid.Health > 0 then
-									humanoid.WalkSpeed = walkSpeed
-									humanoid.JumpPower = jumpPower
-									humanoid.AutoRotate = autoRotate
-									humanoid.PlatformStand = platformStand
+								if savedHumanoid and savedHumanoid.Parent and savedHumanoid.Health > 0 then
+									savedHumanoid.WalkSpeed = savedWalkSpeed
+									savedHumanoid.JumpPower = savedJumpPower
+									savedHumanoid.AutoRotate = savedAutoRotate
+									savedHumanoid.PlatformStand = savedPlatformStand
 								end
-
-								for k, v37 in pairs(tbl5) do
+							
+								for k, v37 in pairs(savedParts) do
 									if k.Parent then
 										k.CanCollide = v37
 									end
